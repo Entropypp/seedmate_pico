@@ -1,5 +1,5 @@
-from screens import Screen
-from ui import *
+from ui.screen import Screen
+from ui.ui import *
 class StubScreen(Screen):
     def __init__(self,mgr,inputs,title):
         self.manager=mgr; self.inputs=inputs; self.title=title

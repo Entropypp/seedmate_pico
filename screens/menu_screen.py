@@ -1,6 +1,6 @@
-from screens import Screen
-from ui import *
-from stub_screen import StubScreen
+from ui.screen import Screen
+from ui.ui import *
+from screens.stub_screen import StubScreen
 from fonts.font16 import Font16
 from fonts.font24 import Font24
 MENU = ["Dice","Coin","BIP39","SeedXOR","BIP85","Shamir","SeedQR","Settings"]

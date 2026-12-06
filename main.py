@@ -1,8 +1,8 @@
-from LCD_1inch3 import LCD_1inch3
+from drivers.LCD_1inch3 import LCD_1inch3
 from machine import PWM,Pin
-from input import Input
-from screen_manager import ScreenManager
-from menu_screen import MenuScreen
+from drivers.input import Input
+from ui.screen_manager import ScreenManager
+from screens.menu_screen import MenuScreen
 import time
 
 pwm=PWM(Pin(13)); pwm.freq(1000); pwm.duty_u16(50000)
