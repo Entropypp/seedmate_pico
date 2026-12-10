@@ -230,4 +230,104 @@ class WordPicker(Screen):
         #
 
         Font24.draw_text(
-   
+            lcd,
+            "WORD",
+            8,
+            4,
+            YELLOW
+        )
+
+        Font16.draw_text(
+            lcd,
+            "%02d/%02d" %
+            (
+                self.word_number,
+                self.word_total
+            ),
+            150,
+            10,
+            WHITE
+        )
+
+        lcd.hline(
+            0,
+            34,
+            240,
+            WHITE
+        )
+
+        #
+        # Current prefix
+        #
+
+        prefix = "".join(
+            self.prefix
+        )
+
+        Font24.draw_text(
+            lcd,
+            prefix,
+            10,
+            45,
+            GREEN
+        )
+
+        #
+        # Cursor underline
+        #
+
+        cursor_x = (
+            10 +
+            (
+                self.cursor * 24
+            )
+        )
+
+        lcd.hline(
+            cursor_x,
+            72,
+            20,
+            YELLOW
+        )
+
+        #
+        # Candidate words
+        #
+
+        y = 95
+
+        for word in self.matches:
+
+            Font16.draw_text(
+                lcd,
+                word,
+                4,
+                y,
+                WHITE
+            )
+
+            y += 22
+
+        #
+        # Ready-to-select indicator
+        #
+
+        if self.selected_word:
+
+            lcd.fill_rect(
+                0,
+                205,
+                240,
+                35,
+                GREEN
+            )
+
+            Font16.draw_text(
+                lcd,
+                self.selected_word.upper(),
+                4,
+                210,
+                BLACK
+            )
+
+        lcd.show()
