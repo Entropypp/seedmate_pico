@@ -1,3 +1,4 @@
+#restore_seed.py
 from ui.screen import Screen
 
 from screens.tools.word_picker import WordPicker
