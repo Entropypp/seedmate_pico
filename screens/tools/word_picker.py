@@ -11,7 +11,9 @@ from data.word_index import WORD_INDEX
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
-MAX_SUGGESTIONS = 5
+MAX_VISIBLE = 3
+LIST_Y = 124
+ROW_HEIGHT = 22
 
 
 class WordPicker(Screen):
@@ -24,6 +26,7 @@ class WordPicker(Screen):
         word_number=1,
         word_total=24
     ):
+
         self.manager = manager
         self.inputs = inputs
         self.callback = callback
@@ -35,6 +38,7 @@ class WordPicker(Screen):
         self.prefix = ["_", "_", "_", "_"]
 
         self.matches = []
+        self.selected_match = 0
         self.selected_word = None
 
         self.letter_cache = {}
@@ -64,6 +68,7 @@ class WordPicker(Screen):
 
     def available_letters(self):
 
+        # First letter: unrestricted A-Z
         if self.cursor == 0:
             return LETTERS
 
@@ -85,6 +90,7 @@ class WordPicker(Screen):
                 len(key) > self.cursor
                 and key.startswith(prefix)
             ):
+
                 available.add(
                     key[self.cursor].upper()
                 )
@@ -110,10 +116,10 @@ class WordPicker(Screen):
 
         if current not in available:
 
-            if direction > 0:
-                index = 0
-            else:
-                index = len(available) - 1
+            index = (
+                0 if direction > 0
+                else len(available) - 1
+            )
 
         else:
 
@@ -124,7 +130,7 @@ class WordPicker(Screen):
 
         self.prefix[self.cursor] = available[index]
 
-        # Reset subsequent letters
+        # Clear characters after cursor
         for i in range(self.cursor + 1, 4):
             self.prefix[i] = "_"
 
@@ -135,6 +141,88 @@ class WordPicker(Screen):
 
     def letter_down(self):
         self.change_letter(-1)
+
+    # ----------------------------------
+    # WORD MATCHING
+    # ----------------------------------
+
+    def update_matches(self, preferred_word=None):
+
+        prefix = self.get_prefix()
+
+        self.matches = []
+        self.selected_match = 0
+        self.selected_word = None
+
+        if not prefix:
+            return
+
+        if len(prefix) == 4:
+
+            word = WORD_INDEX.get(prefix)
+
+            if word:
+                self.matches = [word]
+
+        else:
+
+            for key, word in WORD_INDEX.items():
+
+                if key.startswith(prefix):
+                    self.matches.append(word)
+
+        self.matches.sort()
+
+        if preferred_word in self.matches:
+            self.selected_match = self.matches.index(
+                preferred_word
+            )
+
+        self.update_selected_word()
+
+    # ----------------------------------
+    # SELECTED WORD
+    # ----------------------------------
+
+    def update_selected_word(self):
+
+        if not self.matches:
+
+            self.selected_word = None
+            self.selected_match = 0
+            return
+
+        self.selected_match %= len(self.matches)
+
+        self.selected_word = self.matches[
+            self.selected_match
+        ]
+
+    # ----------------------------------
+    # WORD NAVIGATION
+    # ----------------------------------
+
+    def next_word(self):
+
+        if not self.matches:
+            return
+
+        self.selected_match = (
+            self.selected_match + 1
+        ) % len(self.matches)
+
+        self.update_selected_word()
+
+    def previous_word(self):
+
+        if not self.matches:
+            return
+
+        self.selected_match = (
+            self.selected_match - 1
+        ) % len(self.matches)
+
+        self.update_selected_word()
 
     # ----------------------------------
     # CURSOR NAVIGATION
@@ -148,68 +236,43 @@ class WordPicker(Screen):
         if self.prefix[self.cursor] == "_":
             return
 
-        old_cursor = self.cursor
+        word = self.selected_word
 
-        self.cursor += 1
+        if word is None:
+            return
+
+        next_cursor = self.cursor + 1
+
+        if len(word) <= next_cursor:
+            return
+
+        self.cursor = next_cursor
 
         available = self.available_letters()
 
-        if not available:
-            self.cursor = old_cursor
-            return
+        predicted = word[self.cursor].upper()
 
-        if self.prefix[self.cursor] not in available:
+        if predicted in available:
+            self.prefix[self.cursor] = predicted
+
+        elif available:
             self.prefix[self.cursor] = available[0]
 
-        self.update_matches()
+        else:
+            self.cursor -= 1
+            return
+
+        for i in range(self.cursor + 1, 4):
+            self.prefix[i] = "_"
+
+        self.update_matches(
+            preferred_word=word
+        )
 
     def move_left(self):
 
         if self.cursor > 0:
             self.cursor -= 1
-
-    # ----------------------------------
-    # WORD MATCHING
-    # ----------------------------------
-
-    def update_matches(self):
-
-        prefix = self.get_prefix()
-
-        self.matches = []
-        self.selected_word = None
-
-        if not prefix:
-            return
-
-        # Exact four-letter lookup
-        if len(prefix) == 4:
-
-            word = WORD_INDEX.get(prefix)
-
-            if word:
-                self.selected_word = word
-                self.matches = [word.upper()]
-
-            return
-
-        # Partial prefix lookup
-        count = 0
-        unique_word = None
-
-        for key, word in WORD_INDEX.items():
-
-            if key.startswith(prefix):
-
-                count += 1
-                unique_word = word
-
-                if len(self.matches) < MAX_SUGGESTIONS:
-                    self.matches.append(word.upper())
-
-        # Allow accepting a unique prefix
-        if count == 1:
-            self.selected_word = unique_word
 
     # ----------------------------------
     # ACCEPT WORD
@@ -223,7 +286,7 @@ class WordPicker(Screen):
         word = self.selected_word
         callback = self.callback
 
-        # Remove picker before callback
+        # Pop before callback
         self.manager.pop()
 
         if callback:
@@ -249,6 +312,16 @@ class WordPicker(Screen):
 
         if self.inputs.left.pressed():
             self.move_left()
+            return
+
+        # Y = next matching word
+        if self.inputs.y.pressed():
+            self.next_word()
+            return
+
+        # X = previous matching word
+        if self.inputs.x.pressed():
+            self.previous_word()
             return
 
         if self.inputs.a.pressed():
@@ -280,7 +353,6 @@ class WordPicker(Screen):
             YELLOW
         )
 
-        # Word number
         counter = "%02d/%02d" % (
             self.word_number,
             self.word_total
@@ -293,7 +365,6 @@ class WordPicker(Screen):
             WHITE
         )
 
-        # Divider
         lcd.hline(
             0,
             34,
@@ -302,11 +373,9 @@ class WordPicker(Screen):
         )
 
         # Current prefix
-        prefix_text = "".join(self.prefix)
-
         Font24.draw_text(
             lcd,
-            prefix_text,
+            "".join(self.prefix),
             10,
             45,
             GREEN
@@ -326,20 +395,20 @@ class WordPicker(Screen):
         available = self.available_letters()
 
         lcd.text(
-            "VALID NEXT:",
+            "VALID LETTERS:",
             8,
             85,
             YELLOW
         )
 
+        # 26 characters fit at 8px each
         lcd.text(
-            available[:26],
+            available,
             8,
             98,
             WHITE
         )
 
-        # Divider
         lcd.hline(
             0,
             114,
@@ -347,38 +416,100 @@ class WordPicker(Screen):
             WHITE
         )
 
-        # Matching words
-        y = 122
+        # ----------------------------------
+        # MATCHING WORDS
+        # ----------------------------------
 
-        for word in self.matches:
+        total = len(self.matches)
 
-            Font16.draw_text(
-                lcd,
-                word[:14],
-                4,
-                y,
-                WHITE
+        if total:
+
+            # Keep highlighted word visible
+            first = max(
+                0,
+                self.selected_match - MAX_VISIBLE + 1
             )
 
-            y += 20
+            first = min(
+                first,
+                max(0, total - MAX_VISIBLE)
+            )
 
-        # Footer
-        if self.selected_word:
+            end = min(
+                first + MAX_VISIBLE,
+                total
+            )
+
+            y = LIST_Y
+
+            for index in range(first, end):
+
+                word = self.matches[index]
+
+                if index == self.selected_match:
+
+                    lcd.fill_rect(
+                        0,
+                        y - 2,
+                        240,
+                        19,
+                        YELLOW
+                    )
+
+                    color = BLACK
+
+                else:
+
+                    color = WHITE
+
+                Font16.draw_text(
+                    lcd,
+                    word.upper()[:14],
+                    4,
+                    y,
+                    color
+                )
+
+                y += ROW_HEIGHT
+
+        # Match counter
+        if total:
+
+            status = "%d/%d" % (
+                self.selected_match + 1,
+                total
+            )
 
             lcd.text(
-                "A=SELECT  B=BACK",
-                8,
-                228,
+                status,
+                190,
+                194,
                 GREEN
             )
 
-        else:
+        # ----------------------------------
+        # FOOTER
+        # ----------------------------------
 
-            lcd.text(
-                "UP/DN LETTER  B=BACK",
-                8,
-                228,
-                YELLOW
-            )
+        lcd.hline(
+            0,
+            199,
+            240,
+            WHITE
+        )
+
+        lcd.text(
+            "Y=NEXT X=PREV",
+            8,
+            205,
+            WHITE
+        )
+
+        lcd.text(
+            "A=OK B=BACK",
+            8,
+            221,
+            YELLOW
+        )
 
         lcd.show()
