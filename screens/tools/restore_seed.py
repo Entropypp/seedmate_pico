@@ -41,13 +41,16 @@ class RestoreSeed(Screen):
 
     def launch_picker(self):
 
+        next_word = len(self.words) + 1
+
         self.manager.push(
             WordPicker(
                 self.manager,
                 self.inputs,
                 callback=self.word_selected,
-                word_number=len(self.words) + 1,
-                word_total=self.word_count
+                word_number=next_word,
+                word_total=self.word_count,
+                previous_words=self.words[:]
             )
         )
 
