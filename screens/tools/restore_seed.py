@@ -8,6 +8,11 @@ from screens.tools.word_picker import WordPicker
 from fonts.font16 import Font16
 from fonts.font24 import Font24
 
+from crypto.bip39_checksum import final_word_candidates
+from crypto.fingerprints import master_fingerprint
+
+from core.app_state import seed_store
+
 
 class RestoreSeed(Screen):
 
@@ -19,27 +24,43 @@ class RestoreSeed(Screen):
         callback=None
     ):
 
+        if word_count not in (12, 24):
+            raise ValueError("Expected 12 or 24 words")
+
         self.manager = manager
         self.inputs = inputs
         self.callback = callback
-
-        if word_count not in (12, 24):
-            raise ValueError("word_count must be 12 or 24")
 
         self.word_count = word_count
         self.words = []
 
         self.completed = False
+        self.checksum_valid = False
 
-        # Open picker after this screen
-        # has been pushed onto the stack.
+        self.seed_id = None
+        self.fingerprint = None
+        self.save_error = None
+
+        # Screen lifecycle
         self._picker_pending = True
+
+        # Processing state
+        self.processing = False
+        self.processing_drawn = False
 
     # -----------------------------------
     # WORD PICKER
     # -----------------------------------
 
     def launch_picker(self):
+
+        # Never launch another picker once complete
+        if (
+            self.completed
+            or self.processing
+            or len(self.words) >= self.word_count
+        ):
+            return
 
         next_word = len(self.words) + 1
 
@@ -60,35 +81,131 @@ class RestoreSeed(Screen):
 
     def word_selected(self, word):
 
-        if self.completed:
+        if self.completed or self.processing:
             return
 
-        self.words.append(word)
-
         if len(self.words) >= self.word_count:
+            return
 
-            self.seed_complete()
+        self.words.append(word.lower())
 
-        else:
+        # Final word accepted
+        if len(self.words) == self.word_count:
 
-            self.launch_picker()
+            self.processing = True
+            self.processing_drawn = False
+            return
+
+        # Continue collecting words
+        self.launch_picker()
 
     # -----------------------------------
-    # SEED COMPLETE
+    # VERIFY AND SAVE
     # -----------------------------------
 
     def seed_complete(self):
 
+        self.checksum_valid = False
+        self.seed_id = None
+        self.fingerprint = None
+        self.save_error = None
+
+        # Require complete mnemonic
+        if len(self.words) != self.word_count:
+
+            self.save_error = "INCOMPLETE SEED"
+            self.completed = True
+            return
+
+        # -----------------------------------
+        # CHECKSUM VALIDATION
+        # -----------------------------------
+
+        try:
+
+            candidates = final_word_candidates(
+                self.words[:-1]
+            )
+
+            self.checksum_valid = (
+                self.words[-1] in candidates
+            )
+
+        except (ValueError, IndexError):
+
+            self.checksum_valid = False
+
+        if not self.checksum_valid:
+
+            self.save_error = "INVALID CHECKSUM"
+            self.completed = True
+            return
+
+        # -----------------------------------
+        # CAPACITY CHECK
+        # -----------------------------------
+
+        if seed_store.is_full():
+
+            self.save_error = "SEED STORE FULL"
+            self.completed = True
+            return
+
+        # -----------------------------------
+        # FINGERPRINT CALCULATION
+        # -----------------------------------
+
+        try:
+
+            self.fingerprint = master_fingerprint(
+                self.words,
+                passphrase=""
+            )
+
+        except Exception as e:
+
+            self.save_error = "FINGERPRINT FAILED"
+            self.completed = True
+
+            # Diagnostic only.
+            # Never print mnemonic words.
+            print(
+                "Fingerprint error:",
+                type(e).__name__
+            )
+
+            return
+
+        # -----------------------------------
+        # SAVE SEED
+        # -----------------------------------
+
+        try:
+
+            self.seed_id = seed_store.add(
+                self.words,
+                fingerprint=self.fingerprint,
+                origin="restored"
+            )
+
+        except Exception as e:
+
+            self.save_error = "SAVE FAILED"
+            self.completed = True
+
+            print(
+                "SeedStore error:",
+                type(e).__name__
+            )
+
+            return
+
+        # -----------------------------------
+        # SUCCESS
+        # -----------------------------------
+
         self.completed = True
-
-        # IMPORTANT:
-        # Checksum verification is not
-        # implemented yet.
-        #
-        # Do not treat the phrase as valid
-        # until its BIP39 checksum passes.
-
-        # Do not print seed words over USB.
+        self.save_error = None
 
     # -----------------------------------
     # INPUT
@@ -96,53 +213,40 @@ class RestoreSeed(Screen):
 
     def update(self):
 
-        # Launch the first picker once
-        # RestoreSeed is on the stack.
-
+        # First picker
         if self._picker_pending:
 
             self._picker_pending = False
-
             self.launch_picker()
-
             return
 
-        # Completed phrase
+        # Waiting for calculation screen to render
+        if self.processing:
+
+            if not self.processing_drawn:
+                return
+
+            self.processing = False
+            self.seed_complete()
+            return
+
+        # Completed
         if self.completed:
 
-            if self.inputs.a.pressed():
-
-                if self.callback:
-
-                    self.callback(
-                        self.words[:]
-                    )
-
-                self.manager.pop()
-
-                return
-
             if self.inputs.b.pressed():
-
                 self.manager.pop()
 
-                return
-
             return
 
-        # B exits restore workflow
+        # Exit workflow
         if self.inputs.b.pressed():
-
             self.manager.pop()
-
             return
 
-        # Resume picker if this screen
-        # becomes active again.
+        # Resume picker only when incomplete
         if len(self.words) < self.word_count:
-
             self.launch_picker()
-
+            return
     # -----------------------------------
     # DRAW
     # -----------------------------------
@@ -151,7 +255,10 @@ class RestoreSeed(Screen):
 
         lcd.fill(BLACK)
 
-        # Header
+        # -----------------------------------
+        # HEADER
+        # -----------------------------------
+
         Font24.draw_text(
             lcd,
             "RESTORE",
@@ -167,7 +274,10 @@ class RestoreSeed(Screen):
             WHITE
         )
 
-        # Progress
+        # -----------------------------------
+        # PROGRESS
+        # -----------------------------------
+
         progress = "%02d/%02d" % (
             len(self.words),
             self.word_count
@@ -182,32 +292,95 @@ class RestoreSeed(Screen):
         )
 
         # -----------------------------------
+        # PROCESSING
+        # -----------------------------------
+
+        if self.processing:
+
+            lcd.text(
+                "CALCULATING...",
+                8,
+                100,
+                YELLOW
+            )
+
+            lcd.text(
+                "PLEASE WAIT",
+                8,
+                120,
+                WHITE
+            )
+
+            lcd.show()
+
+            self.processing_drawn = True
+            return
+
+        # -----------------------------------
         # COMPLETED
         # -----------------------------------
 
         if self.completed:
 
-            Font16.draw_text(
-                lcd,
-                "ENTRY DONE",
-                4,
-                90,
-                GREEN
-            )
+            if not self.checksum_valid:
 
-            lcd.text(
-                "CHECKSUM NOT VERIFIED",
-                8,
-                135,
-                YELLOW
-            )
+                lcd.text(
+                    "INVALID CHECKSUM",
+                    8,
+                    100,
+                    YELLOW
+                )
 
-            lcd.text(
-                "A=CONTINUE",
-                8,
-                205,
-                WHITE
-            )
+            elif self.save_error:
+
+                lcd.text(
+                    self.save_error,
+                    8,
+                    100,
+                    YELLOW
+                )
+
+            elif self.seed_id is not None:
+
+                Font16.draw_text(
+                    lcd,
+                    "SEED VERIFIED",
+                    4,
+                    90,
+                    GREEN
+                )
+
+                lcd.text(
+                    "SAVED IN RAM",
+                    8,
+                    125,
+                    WHITE
+                )
+
+                lcd.text(
+                    "ID: %d" % self.seed_id,
+                    8,
+                    145,
+                    WHITE
+                )
+
+                if self.fingerprint:
+
+                    lcd.text(
+                        "FP: %s" % self.fingerprint,
+                        8,
+                        165,
+                        WHITE
+                    )
+
+            else:
+
+                lcd.text(
+                    "SAVE NOT COMPLETED",
+                    8,
+                    100,
+                    YELLOW
+                )
 
             lcd.text(
                 "B=BACK",
@@ -217,7 +390,6 @@ class RestoreSeed(Screen):
             )
 
             lcd.show()
-
             return
 
         # -----------------------------------
@@ -226,16 +398,11 @@ class RestoreSeed(Screen):
 
         y = 80
 
-        # Display only recent entries
         for word in self.words[-5:]:
-
-            # 16px characters can occupy
-            # significant screen width.
-            display_word = word.upper()[:14]
 
             Font16.draw_text(
                 lcd,
-                display_word,
+                word.upper()[:14],
                 4,
                 y,
                 WHITE
@@ -243,11 +410,21 @@ class RestoreSeed(Screen):
 
             y += 22
 
-        # Footer
+        # -----------------------------------
+        # FOOTER
+        # -----------------------------------
+
+        lcd.hline(
+            0,
+            199,
+            240,
+            WHITE
+        )
+
         lcd.text(
             "B=BACK",
             8,
-            225,
+            220,
             YELLOW
         )
 

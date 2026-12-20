@@ -4,13 +4,16 @@ from screens.stub_screen import StubScreen
 from fonts.font16 import Font16
 from fonts.font24 import Font24
 from screens.tools.restore_seed import RestoreSeed
+from screens.tools.seed_manager import SeedManager
+
 MENU = [
     ("DICE ENTROPY", lambda m, i: StubScreen(m, i, "DICE ENTROPY")),
     ("COIN ENTROPY", lambda m, i: StubScreen(m, i, "COIN ENTROPY")),
     ("RESTORE 24", lambda m, i: RestoreSeed(m, i, word_count=24)),
     ("RESTORE 12", lambda m, i: RestoreSeed(m, i, word_count=12)),
     ("SEED XOR", lambda m, i: StubScreen(m, i, "SEED XOR")),
-    ("BIP85", lambda m, i: StubScreen(m, i, "BIP85"))
+    ("BIP85", lambda m, i: StubScreen(m, i, "BIP85")),
+    ("MY SEEDS", lambda m, i: SeedManager(m, i)),
 ]
 class MenuScreen(Screen):
     def __init__(self,mgr,inputs):

@@ -1,3 +1,5 @@
+# screens/tools/word_picker.py
+
 from ui.screen import Screen
 from ui.ui import *
 
@@ -63,6 +65,8 @@ class WordPicker(Screen):
                     "Incorrect previous word count"
                 )
 
+            # Only calculate checksum candidates
+            # for word 12 or 24.
             self.valid_words = sorted(
                 final_word_candidates(previous_words)
             )
@@ -96,6 +100,7 @@ class WordPicker(Screen):
         if self.cursor == 0:
 
             if self.is_final_word:
+
                 return "".join(sorted(set(
                     word[0].upper()
                     for word in self.valid_words
@@ -117,7 +122,7 @@ class WordPicker(Screen):
 
         if self.is_final_word:
 
-            # Checksum candidates only
+            # Only checksum-valid words
             for word in self.valid_words:
 
                 if (
@@ -131,7 +136,7 @@ class WordPicker(Screen):
 
         else:
 
-            # Normal BIP39 words
+            # Normal BIP39 prefix index
             for key in WORD_INDEX:
 
                 if (
@@ -178,7 +183,7 @@ class WordPicker(Screen):
 
         self.prefix[self.cursor] = available[index]
 
-        # Reset following letters
+        # Clear subsequent letters
         for i in range(self.cursor + 1, 4):
             self.prefix[i] = "_"
 
@@ -204,7 +209,7 @@ class WordPicker(Screen):
 
         if self.is_final_word:
 
-            # Final word: checksum-valid only
+            # Final word: checksum candidates only
             self.matches = [
                 word
                 for word in self.valid_words
@@ -213,7 +218,7 @@ class WordPicker(Screen):
 
         else:
 
-            # Normal word: full BIP39 index
+            # Normal words: full BIP39 index
             if not prefix:
                 return
 
@@ -233,7 +238,6 @@ class WordPicker(Screen):
 
         self.matches.sort()
 
-        # Preserve highlighted word
         if preferred_word in self.matches:
 
             self.selected_match = (
@@ -315,12 +319,15 @@ class WordPicker(Screen):
         predicted = word[self.cursor].upper()
 
         if predicted in available:
+
             self.prefix[self.cursor] = predicted
 
         elif available:
+
             self.prefix[self.cursor] = available[0]
 
         else:
+
             self.cursor -= 1
             return
 
@@ -349,7 +356,16 @@ class WordPicker(Screen):
         word = self.selected_word
         callback = self.callback
 
-        # Pop before callback
+        # Additional protection:
+        # final word must be checksum-valid.
+        if self.is_final_word:
+
+            if word not in self.valid_words:
+                return
+
+        # Remove picker BEFORE callback.
+        # RestoreSeed can then open the next
+        # picker without stack problems.
         self.manager.pop()
 
         if callback:
@@ -377,10 +393,12 @@ class WordPicker(Screen):
             self.move_left()
             return
 
+        # Y = next matching word
         if self.inputs.y.pressed():
             self.next_word()
             return
 
+        # X = previous matching word
         if self.inputs.x.pressed():
             self.previous_word()
             return
@@ -433,7 +451,7 @@ class WordPicker(Screen):
             WHITE
         )
 
-        # Prefix
+        # Current prefix
         Font24.draw_text(
             lcd,
             "".join(self.prefix),
@@ -455,10 +473,13 @@ class WordPicker(Screen):
         # Available letters
         available = self.available_letters()
 
+        if self.is_final_word:
+            heading = "CHECKSUM LETTERS:"
+        else:
+            heading = "VALID LETTERS:"
+
         lcd.text(
-            "CHECKSUM LETTERS:"
-            if self.is_final_word
-            else "VALID LETTERS:",
+            heading,
             8,
             85,
             YELLOW
@@ -478,11 +499,15 @@ class WordPicker(Screen):
             WHITE
         )
 
-        # Matching words
+        # ----------------------------------
+        # MATCHING WORDS
+        # ----------------------------------
+
         total = len(self.matches)
 
         if total:
 
+            # Keep selected word visible
             first = max(
                 0,
                 self.selected_match - MAX_VISIBLE + 1
@@ -530,7 +555,10 @@ class WordPicker(Screen):
 
                 y += ROW_HEIGHT
 
-        # Match counter
+        # ----------------------------------
+        # MATCH COUNTER
+        # ----------------------------------
+
         if total:
 
             status = "%d/%d" % (
@@ -545,7 +573,10 @@ class WordPicker(Screen):
                 GREEN
             )
 
-        # Footer
+        # ----------------------------------
+        # FOOTER
+        # ----------------------------------
+
         lcd.hline(
             0,
             199,
